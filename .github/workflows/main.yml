@@ -2,14 +2,41 @@ name: Monthly DB Backup
 
 on:
   schedule:
-    - cron: "0 0 */7 * *" # Every week at 00:00 UTC
+      # 1. Every week on Sunday at 00:00 UTC
+    - cron: '0 0 * * 0'
+    # 2. Candidate days for the last day of the month at 23:59 UTC
+    - cron: '59 23 28-31 * *'
   workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  check:
+      runs-on: ubuntu-latest
+      outputs:
+        should_run: ${{ steps.check_schedule.outputs.should_run }}
+      steps:
+        - name: Check if valid run time
+          id: check_schedule
+          run: |
+            # Always run if triggered manually or by the weekly Sunday 00:00 cron
+            if [[ "${{ github.event.schedule }}" != "59 23 28-31 * *" ]]; then
+              echo "should_run=true" >> $GITHUB_OUTPUT
+            # For the 23:59 trigger, only proceed if tomorrow is the 1st of the month
+            elif [[ "$(date -u -d 'tomorrow' +%d)" == "01" ]]; then
+              echo "should_run=true" >> $GITHUB_OUTPUT
+            elif [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+              echo "should_run=true" >> $GITHUB_OUTPUT
+            else
+              echo "Skipping DB backup: Not the last day of the month."
+              echo "should_run=false" >> $GITHUB_OUTPUT
+            fi
+
+            
   backup:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
     runs-on: ubuntu-latest
 
     steps:
